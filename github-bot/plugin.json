@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "github-bot",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "description": "Bidirectional GitHub Bot channel for Kettu Bots supporting both Kettu Cloud Connector (@kettu-bots real-time push) and direct local PAT conditional polling.",
   "author": { "name": "Kettu" },
   "homepage": "https://github.com/KettuAI/plugins/tree/main/github-bot",
@@ -58,6 +58,15 @@
                 "description": {
                   "en": "owner/repo list separated by commas, e.g. KettuAI/Kettu.",
                   "zh-CN": "填写 owner/repo（多个用逗号分隔），例如 KettuAI/Kettu。"
+                }
+              },
+              {
+                "key": "routing",
+                "type": "string",
+                "title": { "en": "PAT routing (optional)", "zh-CN": "PAT 触发方式（选填）" },
+                "description": {
+                  "en": "Enter manual on each Bot sharing a repository to accept only the token owner's explicit @handle mentions. Leave empty for default routing.",
+                  "zh-CN": "同仓库的每个 Bot 都填 manual，仅响应令牌所属用户对本 Bot 的 @点名。留空使用默认模式。"
                 }
               },
               {

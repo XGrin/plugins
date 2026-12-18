@@ -1957,3 +1957,39 @@ test('discord-bot: resumes after heartbeat timeout and stops cleanly on disallow
   assert.match(last.detail, /Message Content Intent/)
   assert.equal(plugin.pendingTimers(), 0, 'fatal close code schedules no reconnect')
 })
+
+test('github-bot: manual PAT connections isolate two Bots sharing an account and repository', async () => {
+  const now = Date.UTC(2026, 11, 5)
+  const user = { id: 101, login: 'owner', type: 'User' }
+  const repo = 'KettuAI/Kettu'
+  const created_at = new Date(now + 2000).toISOString()
+  const comments = ['@h1 test', '@h2 review', '@kettu-bots hello', '@h12 hello'].map((body, id) => ({
+    id: id + 10, body, user, created_at, updated_at: created_at,
+    issue_url: 'https://api.github.com/repos/' + repo + '/issues/7',
+    html_url: 'https://github.com/' + repo + '/issues/7#issuecomment-' + (id + 10),
+  }))
+  const plugin = loadPlugin('github-bot', {
+    now,
+    credentials: {
+      1: { token: 'first', repos: repo, routing: 'manual' },
+      2: { token: 'second', repos: repo, routing: 'manual' },
+    },
+    fetch: fakeGitHub({
+      users: { first: user, second: user },
+      commentsByRepo: { [repo]: comments },
+      issuesByRepo: { [repo]: [{ id: 7, number: 7, title: 'new', body: 'hello',
+        created_at, updated_at: created_at, user: { ...user, id: 202, login: 'other' }, labels: [] }] },
+    }),
+  })
+  const channels = ['1', '2'].map(id => ({ channel: 'github', connection: ref(id) }))
+  const identities = []
+  for (const channel of channels) {
+    const result = await plugin.hook('botChannel.test', channel)
+    assert.equal(result.ok, true)
+    identities.push(result.identity.id)
+    await plugin.emit('botChannel.start', channel)
+  }
+  assert.notEqual(...identities)
+  await plugin.advance(1500)
+  assert.deepEqual(plugin.inbounds.map(m => [m.connection, m.messageId]), [['1', 'comment:10'], ['2', 'comment:11']])
+})

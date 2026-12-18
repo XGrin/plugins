@@ -18,3 +18,7 @@ What it may do
 In Cloud mode it reads your Kettu Cloud Connector session token and connects to connectors.kettu.sh. In Direct mode it only calls api.github.com with the token you provide. It cannot read local files, run commands, or approve Kettu permission requests from GitHub.
 
 The GitHub name and logo belong to their owner and are used here only to identify the service.
+
+Multiple Bots on one repository (local fork)
+
+Set PAT routing to manual on each connection and use the same repository list. Each Bot has its own connection identity, even when the tokens belong to one GitHub user. The token owner can mention the desired handle directly in a new issue or comment, for example @forge implement this or @sage review this. Mentioning both handles targets both Bots. Each connection polls separately. Blank routing keeps the original behavior.

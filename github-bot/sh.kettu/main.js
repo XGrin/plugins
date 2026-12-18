@@ -29,6 +29,7 @@ const THREAD_PATTERN = /^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#(\d+)$/
  * @typedef {'cloud' | 'direct'} ConnectionMode
  *
  * @typedef {{
+ *   manual: boolean
  *   mode: ConnectionMode
  *   token: string
  *   repos: string[]
@@ -188,6 +189,11 @@ function parseConfig(creds) {
   /** @type {ConnectionMode} */
   const mode = token ? 'direct' : 'cloud'
 
+  const routing = (creds.routing ?? '').trim().toLowerCase()
+  if (routing && (routing !== 'manual' || mode !== 'direct')) {
+    throw new Error('Use manual with a GitHub PAT, or leave routing empty.')
+  }
+
   const rawRepos = splitList(String(creds.repos ?? ''))
   if (rawRepos.length === 0) {
     throw new Error('Specify at least one repository as owner/repo (e.g. KettuAI/Kettu).')
@@ -216,6 +222,7 @@ function parseConfig(creds) {
 
   return {
     mode,
+    manual: routing === 'manual',
     token,
     repos,
   }
@@ -737,8 +744,13 @@ function formatGitHubError(status, data, context) {
   return apiMsg ? `${prefix}GitHub HTTP ${status}: ${apiMsg}` : `${prefix}GitHub returned HTTP ${status}.`
 }
 
-/** @param {ParsedConfig} config */
-async function verifyDirectConnection(config) {
+/** @param {ParsedConfig} config @param {string} botId @param {string} userId @param {string} login */
+function directIdentity(config, botId, userId, login) {
+  return buildIdentity(config.manual ? userId + ':' + botId : userId, login, config.repos)
+}
+
+/** @param {ParsedConfig} config @param {string} botId */
+async function verifyDirectConnection(config, botId) {
   const me = await githubRequest(config.token, '/user', { timeoutMs: 15_000 })
   if (me.status < 200 || me.status >= 300 || !me.data?.login || me.data?.id === undefined) {
     throw new Error(formatGitHubError(me.status, me.data, 'Token verification failed'))
@@ -755,7 +767,7 @@ async function verifyDirectConnection(config) {
   return {
     userId,
     login,
-    identity: buildIdentity(userId, login, config.repos),
+    identity: directIdentity(config, botId, userId, login),
   }
 }
 
@@ -862,6 +874,7 @@ async function saveCheckpoint(rt) {
 
 /** @param {DirectRuntime} rt @param {boolean} isSelfAuthor */
 function mentionHandlesFor(rt, isSelfAuthor) {
+  if (rt.config.manual) return [rt.ref.botHandle]
   const list = [rt.ref.botHandle, 'kettu-bot', 'kettu-bots']
   if (!isSelfAuthor && rt.selfLogin) list.push(rt.selfLogin)
   return list
@@ -1014,7 +1027,7 @@ async function pollRepo(rt, repo, gen) {
 
       const issueSeenId = `issue:${repo}#${issue.number}`
       if (!rt.seenSet.has(issueSeenId) && isNewIssue) {
-        const shouldTakeNew = (mentioned && trusted) || (!isPr && !isSelf)
+        const shouldTakeNew = (mentioned && trusted) || (!rt.config.manual && !isPr && !isSelf)
 
         if (shouldTakeNew) {
           rememberSeen(rt, issueSeenId)
@@ -1179,7 +1192,7 @@ async function pollOnce(rt, gen) {
       rt.ref.id,
       'connected',
       `Local PAT · ${rt.config.repos.length} repo(s)`,
-      buildIdentity(rt.selfId, rt.selfLogin, rt.config.repos),
+      directIdentity(rt.config, rt.ref.botId, rt.selfId, rt.selfLogin),
     )
     scheduleNextPoll(rt, gen, POLL_INTERVAL_MS)
   } catch (error) {
@@ -1266,7 +1279,7 @@ kettu.on('botChannel.test', async ({ channel, connection }) => {
       const verified = await verifyCloudConnection(config)
       return { ok: true, identity: verified.identity }
     }
-    const verified = await verifyDirectConnection(config)
+    const verified = await verifyDirectConnection(config, connection.botId)
     return { ok: true, identity: verified.identity }
   } catch (error) {
     return { ok: false, error: errorMessage(error) }
@@ -1338,7 +1351,7 @@ kettu.on('botChannel.start', async ({ channel, connection }) => {
   // Direct 模式启动逻辑。
   let verified
   try {
-    verified = await verifyDirectConnection(config)
+    verified = await verifyDirectConnection(config, connection.botId)
   } catch (error) {
     await reportStatus(connection.id, 'error', clip(errorMessage(error), 220))
     return
